@@ -1,0 +1,1328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Stellar Fury</title>
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+
+  <style>
+    body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background-color: #020210; font-family: 'Courier New', Courier, monospace; color: #fff; user-select: none; }
+    #game-canvas { display: block; width: 100%; height: 100%; position: absolute; z-index: 1; }
+    
+    #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; display: flex; flex-direction: column; }
+    
+    /* HUD */
+    #hud { position: absolute; top: 20px; left: 20px; right: 20px; display: flex; justify-content: space-between; align-items: flex-start; text-shadow: 0 0 10px #0ff; }
+    #score-display { font-size: 24px; font-weight: bold; color: #00aaff; text-shadow: 0 0 10px #00aaff; }
+    #wave-display { font-size: 24px; font-weight: bold; color: #00aaff; text-shadow: 0 0 10px #00aaff; }
+    
+    #health-container { position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%); width: 300px; height: 20px; border: 2px solid #fff; border-radius: 10px; overflow: hidden; background: rgba(0,0,0,0.5); box-shadow: 0 0 15px #00aaff; }
+    #health-bar { width: 100%; height: 100%; background: #0f0; transition: width 0.2s, background 0.2s; }
+    
+    /* Face Lock HUD Panel */
+    #face-lock-panel {
+        position: absolute;
+        bottom: 165px;  /* above webcam preview */
+        right: 30px;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        z-index: 10;
+    }
+    #locked-face-img {
+        width: 70px;
+        height: 70px;
+        border-radius: 10px;
+        border: 2px solid #00ff88;
+        box-shadow: 0 0 15px rgba(0, 255, 136, 0.3);
+        object-fit: cover;
+    }
+    #lock-status {
+        font-size: 11px;
+        margin-top: 5px;
+        color: #00ff88;
+        text-shadow: 0 0 5px #00ff88;
+        font-family: 'Courier New', monospace;
+        font-weight: bold;
+    }
+    
+    /* Webcam PiP */
+    #webcam-container { position: absolute; bottom: 30px; right: 30px; width: 160px; height: 120px; border: 2px solid rgba(0, 170, 255, 0.5); border-radius: 10px; overflow: hidden; box-shadow: 0 0 20px rgba(0, 170, 255, 0.3); background: #000; display: none; }
+    #webcam-video { display: none; }
+    #webcam-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; transform: scaleX(-1); object-fit: cover; }
+    
+    #mouth-hud { position: absolute; bottom: 265px; right: 30px; display: none; align-items: center; font-size: 14px; color: #00aaff; text-shadow: 0 0 5px #00aaff; }
+    #mouth-indicator { width: 16px; height: 16px; border-radius: 50%; background: #002244; margin-left: 10px; border: 2px solid #00aaff; box-shadow: 0 0 10px #000; transition: background 0.1s, box-shadow 0.1s; }
+    
+    /* Crosshair */
+    #crosshair { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; pointer-events: none; opacity: 0.8; z-index: 15; }
+    #crosshair-h { position: absolute; top: 14px; left: 0; width: 30px; height: 1px; background: rgba(0, 170, 255, 0.5); box-shadow: 0 0 5px rgba(0, 170, 255, 0.3); }
+    #crosshair-v { position: absolute; top: 0; left: 14px; width: 1px; height: 30px; background: rgba(0, 170, 255, 0.5); box-shadow: 0 0 5px rgba(0, 170, 255, 0.3); }
+
+    /* Warning */
+    #face-warning { position: absolute; top: 80px; left: 50%; transform: translateX(-50%); background: rgba(0,100,255,0.8); color: #fff; padding: 10px 20px; border-radius: 5px; font-weight: bold; font-size: 18px; display: none; box-shadow: 0 0 15px #00aaff; border: 1px solid #00aaff; text-transform: uppercase; animation: flash-warning 1s infinite alternate; }
+    @keyframes flash-warning { from { opacity: 1; } to { opacity: 0.5; } }
+
+    /* Messages */
+    #wave-message { position: absolute; top: 40%; width: 100%; text-align: center; font-size: 48px; font-weight: bold; color: #00ccff; text-shadow: 0 0 25px #00ccff; display: none; }
+
+    /* Screens */
+    .screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(5,5,15,0.85); z-index: 20; backdrop-filter: blur(5px); pointer-events: auto; }
+    
+    #start-screen h1 { font-size: 5rem; margin: 0 0 10px 0; color: #00aaff; text-shadow: 0 0 30px #00aaff, 0 0 10px #00aaff; font-style: italic; }
+    #start-screen p { font-size: 1.5rem; margin: 0 0 30px 0; color: #aaa; }
+    #loading-text { font-size: 1.5rem; color: #ffaa00; text-shadow: 0 0 15px #ffaa00; font-weight: bold; animation: flash-text 1s infinite alternate; }
+    
+    /* Multi-Face Scanner Layout */
+    #scan-ui-container { display: none; flex-direction: column; align-items: center; }
+    #scan-ui-container h2 { font-size: 2.5rem; color: #00aaff; text-shadow: 0 0 20px #00aaff; margin-bottom: 20px; letter-spacing: 2px; }
+    #scan-feed-wrapper { position: relative; width: 400px; height: 300px; border: 2px solid #00aaff; box-shadow: 0 0 20px rgba(0,170,255,0.4); overflow: hidden; border-radius: 8px; background: #000; }
+    #scan-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; transform: scaleX(-1); object-fit: cover; }
+    
+    @keyframes scan-sweep { 0% { top: 0%; } 50% { top: 100%; box-shadow: 0 0 20px #00ffcc; } 100% { top: 0%; } }
+    #scan-line { position: absolute; left: 0; width: 100%; height: 2px; background: rgba(0, 220, 255, 0.9); box-shadow: 0 0 10px #00aaff; animation: scan-sweep 3s ease-in-out infinite; z-index: 5; pointer-events: none; }
+    
+    #scan-status { margin-top: 15px; font-size: 1.2rem; color: #00aaff; text-shadow: 0 0 10px #00aaff; font-weight: bold; }
+    #scan-instructions { margin-top: 10px; font-size: 1rem; color: #aaa; }
+    
+    @keyframes flash-text { from { opacity: 1; } to { opacity: 0.5; } }
+    
+    #game-over-screen { display: none; }
+    #game-over-screen h1 { font-size: 4rem; color: #00aaff; text-shadow: 0 0 30px #00aaff; margin: 0 0 20px 0; }
+    #game-over-screen .stats { font-size: 1.8rem; margin: 5px 0; color: #fff; text-shadow: 0 0 10px #fff; }
+    #game-over-screen .restart { font-size: 1.5rem; color: #0f0; text-shadow: 0 0 15px #0f0; margin-top: 40px; animation: flash 1.5s infinite alternate; }
+  </style>
+</head>
+<body>
+
+  <!-- Game Canvas -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Global UI Overlay -->
+  <div id="ui-layer">
+    <div id="hud">
+      <div id="score-display">SCORE: 0</div>
+      <div id="wave-display">WAVE 1</div>
+    </div>
+    
+    <div id="health-container">
+      <div id="health-bar"></div>
+    </div>
+    
+    <div id="face-warning">⚠️ PILOT LOST — SEARCHING...</div>
+    
+    <!-- Face Lock HUD -->
+    <div id="face-lock-panel">
+      <img id="locked-face-img" src="" alt="Locked Pilot">
+      <div id="lock-status">🔒 PILOT LOCKED</div>
+    </div>
+
+    <div id="mouth-hud">
+      LASER SYSTEM <div id="mouth-indicator"></div>
+    </div>
+    
+    <div id="crosshair">
+      <div id="crosshair-h"></div>
+      <div id="crosshair-v"></div>
+    </div>
+
+    <div id="webcam-container">
+      <video id="webcam-video" autoplay playsinline></video>
+      <canvas id="webcam-canvas"></canvas>
+    </div>
+    
+    <div id="wave-message">WAVE CLEARED!</div>
+  </div>
+
+  <!-- Start Screen & Scanner -->
+  <div id="start-screen" class="screen">
+    <h1 id="start-title">STELLAR FURY</h1>
+    <p id="start-desc">Control with your head. Fire with your mouth.</p>
+    <div id="loading-text">Initializing AI Model (MediaPipe)...</div>
+    
+    <!-- Scanner UI -->
+    <div id="scan-ui-container">
+      <h2>PILOT IDENTIFICATION SCAN</h2>
+      <div id="scan-feed-wrapper">
+        <canvas id="scan-canvas" width="400" height="300"></canvas>
+        <div id="scan-line"></div>
+      </div>
+      <div id="scan-status">Scanning...</div>
+      <div id="scan-instructions">Position your face in the frame and press ENTER to lock</div>
+    </div>
+  </div>
+
+  <!-- Game Over Screen -->
+  <div id="game-over-screen" class="screen">
+    <h1>CRITICAL FAILURE</h1>
+    <div class="stats" id="final-score">SCORE: 0</div>
+    <div class="stats" id="final-wave">SURVIVED TO WAVE: 1</div>
+    <div class="restart">Press R to Restart</div>
+  </div>
+
+<script>
+/** ----------------------------------------------------
+ *  GLOBAL STATE & FACE LOCK VARIABLES
+ * ---------------------------------------------------- */
+let state = 'LOADING'; // LOADING -> SCANNING -> LOCKED -> PLAYING -> GAMEOVER
+let score = 0;
+let wave = 1;
+
+let health = 100;
+const maxHealth = 100;
+
+let enemiesAlive = 0;
+let enemiesToSpawn = 0;
+let spawnTimer = 0;
+let waveMsgTimer = 0;
+
+let calibX = 0.5, calibY = 0.5;
+let targetShipX = 0, targetShipY = 0;
+let lastShotTime = 0;
+
+const keys = {};
+
+// Screen shake state
+let shakeTimer = 0;
+const shakeIntensity = 0.3;
+
+// Game Pausing
+let isGamePaused = false;
+
+// Face Lock Fingerprinting
+let lockedSignature = null;
+let lockedFaceImage = "";
+let lastLockedNosePos = { x: 0.5, y: 0.5 };  // last known nose position (normalized 0-1)
+let lockedFaceIndex = -1;  // MediaPipe face index from last frame
+let consecutiveMatchFails = 0;  // how many frames we failed to match
+let faceLostTimestamp = 0;
+
+function distance(a, b) {
+    return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2 + ((a.z || 0) - (b.z || 0)) ** 2);
+}
+
+function computeFaceSignature(landmarks) {
+    const eyeDist = distance(landmarks[33], landmarks[263]);
+    return {
+        faceHeight: distance(landmarks[10], landmarks[152]) / eyeDist,
+        noseTochin: distance(landmarks[1], landmarks[152]) / eyeDist,
+        noseToBrow: distance(landmarks[1], landmarks[10]) / eyeDist,
+        mouthWidth: distance(landmarks[78], landmarks[308]) / eyeDist,
+        leftEyeHeight: distance(landmarks[159], landmarks[145]) / eyeDist,
+        faceWidth: distance(landmarks[234], landmarks[454]) / eyeDist,
+    };
+}
+
+function matchLockedFace(allFaceLandmarks, lockedSig) {
+    let bestIndex = -1;
+    let bestCombinedScore = Infinity;
+    
+    for (let i = 0; i < allFaceLandmarks.length; i++) {
+        const landmarks = allFaceLandmarks[i];
+        const nose = landmarks[1];
+        
+        // SCORE 1: Geometric signature similarity (0 = identical)
+        const sig = computeFaceSignature(landmarks);
+        let geoScore = 0;
+        geoScore += (sig.faceHeight - lockedSig.faceHeight) ** 2;
+        geoScore += (sig.noseTochin - lockedSig.noseTochin) ** 2;
+        geoScore += (sig.noseToBrow - lockedSig.noseToBrow) ** 2;
+        geoScore += (sig.mouthWidth - lockedSig.mouthWidth) ** 2;
+        geoScore += (sig.leftEyeHeight - lockedSig.leftEyeHeight) ** 2;
+        geoScore += (sig.faceWidth - lockedSig.faceWidth) ** 2;
+        
+        // SCORE 2: Position proximity to last known position (0 = same spot)
+        const posScore = Math.sqrt(
+            (nose.x - lastLockedNosePos.x) ** 2 + 
+            (nose.y - lastLockedNosePos.y) ** 2
+        );
+        
+        // SCORE 3: Index continuity bonus (prefer same MediaPipe index as last frame)
+        const indexBonus = (i === lockedFaceIndex) ? -0.02 : 0;
+        
+        // COMBINED SCORE: Position is weighted MORE heavily than geometry
+        // because position continuity frame-to-frame is more reliable than face ratios
+        const combinedScore = (geoScore * 0.3) + (posScore * 0.7) + indexBonus;
+        
+        if (combinedScore < bestCombinedScore) {
+            bestCombinedScore = combinedScore;
+            bestIndex = i;
+        }
+    }
+    
+    // VALIDATION: Even the best match must pass these checks
+    if (bestIndex !== -1) {
+        const bestNose = allFaceLandmarks[bestIndex][1];
+        const bestPosDist = Math.sqrt(
+            (bestNose.x - lastLockedNosePos.x) ** 2 + 
+            (bestNose.y - lastLockedNosePos.y) ** 2
+        );
+        
+        const bestSig = computeFaceSignature(allFaceLandmarks[bestIndex]);
+        let bestGeoScore = 0;
+        bestGeoScore += (bestSig.faceHeight - lockedSig.faceHeight) ** 2;
+        bestGeoScore += (bestSig.noseTochin - lockedSig.noseTochin) ** 2;
+        bestGeoScore += (bestSig.noseToBrow - lockedSig.noseToBrow) ** 2;
+        bestGeoScore += (bestSig.mouthWidth - lockedSig.mouthWidth) ** 2;
+        bestGeoScore += (bestSig.leftEyeHeight - lockedSig.leftEyeHeight) ** 2;
+        bestGeoScore += (bestSig.faceWidth - lockedSig.faceWidth) ** 2;
+        
+        // REJECT if position jumped too far (face can't teleport between frames)
+        // 0.25 in normalized coords = roughly 25% of the frame width
+        if (bestPosDist > 0.25 && bestGeoScore > 0.08) {
+            return -1;  // Too far AND geo doesn't match well — reject
+        }
+        
+        // REJECT if geometric signature is way off (even if position is close)
+        if (bestGeoScore > 0.3) {
+            return -1;  // Definitely a different person
+        }
+    }
+    
+    return bestIndex;
+}
+
+function getBoundingBox(landmarks, width, height, padding = 0.15) {
+    let minX = 1, minY = 1, maxX = 0, maxY = 0;
+    for (let i = 0; i < landmarks.length; i++) {
+        if (landmarks[i].x < minX) minX = landmarks[i].x;
+        if (landmarks[i].x > maxX) maxX = landmarks[i].x;
+        if (landmarks[i].y < minY) minY = landmarks[i].y;
+        if (landmarks[i].y > maxY) maxY = landmarks[i].y;
+    }
+    
+    let rawW = (maxX - minX) * width;
+    let rawH = (maxY - minY) * height;
+    let rawCx = (minX + maxX) / 2;
+    let visualCx = (1.0 - rawCx) * width; // MIRROR HORIZONTALLY
+    let cy = (minY + maxY) / 2 * height;
+    
+    let w = rawW * (1 + padding * 2);
+    let h = rawH * (1 + padding * 2);
+    
+    return { x: visualCx - w/2, y: cy - h/2, w: w, h: h };
+}
+
+function drawTargetBrackets(ctx, bbox, color = '#00aaff') {
+    const { x, y, w, h } = bbox;
+    const len = Math.min(w, h) * 0.25;
+    const pulse = 0.6 + 0.4 * Math.sin(performance.now() * 0.005);
+    
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    // Top-left
+    ctx.beginPath(); ctx.moveTo(x, y + len); ctx.lineTo(x, y); ctx.lineTo(x + len, y); ctx.stroke();
+    // Top-right
+    ctx.beginPath(); ctx.moveTo(x + w - len, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + len); ctx.stroke();
+    // Bottom-left
+    ctx.beginPath(); ctx.moveTo(x, y + h - len); ctx.lineTo(x, y + h); ctx.lineTo(x + len, y + h); ctx.stroke();
+    // Bottom-right
+    ctx.beginPath(); ctx.moveTo(x + w - len, y + h); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w, y + h - len); ctx.stroke();
+    ctx.restore();
+}
+
+function captureFace(sourceCanvas, bbox) {
+    const offCanvas = document.createElement('canvas');
+    offCanvas.width = 80;
+    offCanvas.height = 80;
+    const ctx = offCanvas.getContext('2d');
+    ctx.drawImage(sourceCanvas, Math.max(0, bbox.x), Math.max(0, bbox.y), bbox.w, bbox.h, 0, 0, 80, 80);
+    return offCanvas.toDataURL('image/png');
+}
+
+/** ----------------------------------------------------
+ *  DOM ELEMENTS
+ * ---------------------------------------------------- */
+const scoreEl = document.getElementById('score-display');
+const waveEl = document.getElementById('wave-display');
+const healthBar = document.getElementById('health-bar');
+const healthContainer = document.getElementById('health-container');
+const warningEl = document.getElementById('face-warning');
+const mouthIndEl = document.getElementById('mouth-indicator');
+const waveMsgEl = document.getElementById('wave-message');
+
+const startScreen = document.getElementById('start-screen');
+const loadingText = document.getElementById('loading-text');
+const gameOverScreen = document.getElementById('game-over-screen');
+
+// Scan Elements
+const scanUiContainer = document.getElementById('scan-ui-container');
+const scanCanvas = document.getElementById('scan-canvas');
+const scanCanvasCtx = scanCanvas.getContext('2d');
+const scanStatus = document.getElementById('scan-status');
+const scanFeedWrapper = document.getElementById('scan-feed-wrapper');
+const scanLine = document.getElementById('scan-line');
+
+const faceLockPanel = document.getElementById('face-lock-panel');
+const lockedFaceImg = document.getElementById('locked-face-img');
+const lockStatus = document.getElementById('lock-status');
+const webcamContainer = document.getElementById('webcam-container');
+const mouthHud = document.getElementById('mouth-hud');
+
+/** ----------------------------------------------------
+ *  WEB AUDIO API (PROCEDURAL SOUNDS)
+ * ---------------------------------------------------- */
+let audioCtx;
+
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function playLaser() {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.15);
+  gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.15);
+}
+
+function playExplosion(isLarge = false) {
+  if (!audioCtx) return;
+  const duration = isLarge ? 1.0 : 0.5;
+  const bufferSize = audioCtx.sampleRate * duration;
+  const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+  
+  const noise = audioCtx.createBufferSource();
+  noise.buffer = buffer;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(isLarge ? 800 : 1200, audioCtx.currentTime);
+  filter.frequency.linearRampToValueAtTime(100, audioCtx.currentTime + duration);
+
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(isLarge ? 0.4 : 0.2, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+
+  noise.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+  noise.start();
+}
+
+function playHit() {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.type = 'square';
+  osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(30, audioCtx.currentTime + 0.2);
+  gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.2);
+}
+
+function playWaveCleared() {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+  osc.frequency.linearRampToValueAtTime(800, audioCtx.currentTime + 0.2);
+  osc.frequency.linearRampToValueAtTime(1200, audioCtx.currentTime + 0.5);
+  gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.5);
+}
+
+function playLockConfirmed() {
+    if (!audioCtx) initAudio();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+    osc.frequency.linearRampToValueAtTime(800, audioCtx.currentTime + 0.1);
+    osc.frequency.setValueAtTime(1200, audioCtx.currentTime + 0.1);
+    osc.frequency.linearRampToValueAtTime(1600, audioCtx.currentTime + 0.2);
+    gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.2);
+}
+
+/** ----------------------------------------------------
+ *  THREE.JS ENGINE SETUP
+ * ---------------------------------------------------- */
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x050510, 80, 400); // Changed fog further out
+
+const camera3D = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+// Chase camera position
+camera3D.position.set(0, 5, 20);
+camera3D.lookAt(0, 0, -30);
+
+// Cinematic Lights
+const ambientLight = new THREE.AmbientLight(0x334466, 0.6); // Cooler bright ambient
+scene.add(ambientLight);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.8);
+dirLight.position.set(30, 40, 20); // Simulates distant star
+scene.add(dirLight);
+
+const fillLight = new THREE.DirectionalLight(0x4488cc, 0.5);
+fillLight.position.set(-20, -10, 10); // Shadow fill
+scene.add(fillLight);
+
+const hemLight = new THREE.HemisphereLight(0x2244aa, 0x111111, 0.3); // sky/ground tint
+scene.add(hemLight);
+
+const playerLight = new THREE.PointLight(0x00aaff, 2.0, 40);
+scene.add(playerLight);
+
+// Environment - Starfield background (dense & deep)
+const starGeo = new THREE.BufferGeometry();
+const starCnt = 1500; // Increased count
+const starPos = new Float32Array(starCnt * 3);
+for(let i=0; i<starCnt*3; i++) {
+  starPos[i] = (Math.random() - 0.5) * 600;
+}
+starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+const starMat = new THREE.PointsMaterial({color: 0xffffff, size: 0.5, transparent: true, opacity: 0.85});
+const starPoints = new THREE.Points(starGeo, starMat);
+scene.add(starPoints);
+
+// Environment - Starfield secondary (brighter)
+const starGeo2 = new THREE.BufferGeometry();
+const starCnt2 = 200;
+const starPos2 = new Float32Array(starCnt2 * 3);
+for(let i=0; i<starCnt2*3; i++) {
+  starPos2[i] = (Math.random() - 0.5) * 600;
+}
+starGeo2.setAttribute('position', new THREE.BufferAttribute(starPos2, 3));
+const starMat2 = new THREE.PointsMaterial({color: 0xffffff, size: 1.2, transparent: true, opacity: 1.0});
+const starPoints2 = new THREE.Points(starGeo2, starMat2);
+scene.add(starPoints2);
+
+// Environment - Skybox
+const skyGeo = new THREE.SphereGeometry(300, 32, 32);
+const skyMat = new THREE.MeshBasicMaterial({ color: 0x0a0a1a, side: THREE.BackSide });
+const skybox = new THREE.Mesh(skyGeo, skyMat);
+scene.add(skybox);
+
+// Environment - Nebula Sprites
+const canvasNeb = document.createElement('canvas');
+canvasNeb.width = 128;
+canvasNeb.height = 128;
+const ctxNeb = canvasNeb.getContext('2d');
+const grad = ctxNeb.createRadialGradient(64, 64, 0, 64, 64, 64);
+grad.addColorStop(0, 'rgba(30, 50, 120, 0.15)');
+grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+ctxNeb.fillStyle = grad;
+ctxNeb.fillRect(0, 0, 128, 128);
+const nebTexture = new THREE.CanvasTexture(canvasNeb);
+
+for(let i = 0; i < 4; i++) {
+  const nebMat = new THREE.SpriteMaterial({ map: nebTexture, transparent: true, opacity: 0.3 });
+  const nebSprite = new THREE.Sprite(nebMat);
+  const size = 80 + Math.random() * 70;
+  nebSprite.scale.set(size, size, 1);
+  nebSprite.position.set((Math.random() - 0.5) * 200, (Math.random() - 0.5) * 100, -150 - Math.random() * 150);
+  scene.add(nebSprite);
+}
+
+// Environment - Background Asteroids
+const bgAsteroids = [];
+for(let i = 0; i < 20; i++) {
+  const radius = 8 + Math.random() * 12;
+  const bgGeo = new THREE.IcosahedronGeometry(radius, 2);
+  const bgMat = new THREE.MeshStandardMaterial({color: 0x2a2a2a, roughness: 0.9, metalness: 0.1, flatShading: true, emissive: 0x0a0a15});
+  const bgRock = new THREE.Mesh(bgGeo, bgMat);
+  bgRock.position.set((Math.random() - 0.5) * 400, (Math.random() - 0.5) * 200, -200 - Math.random() * 200);
+  bgRock.rotation.set(Math.random(), Math.random(), Math.random());
+  bgRock.userData.rotSpeed = new THREE.Vector3((Math.random()-0.5)*0.5, (Math.random()-0.5)*0.5, (Math.random()-0.5)*0.5);
+  bgRock.userData.driftSpeed = (Math.random() - 0.5) * 5;
+  scene.add(bgRock);
+  bgAsteroids.push(bgRock);
+}
+
+// Game Entities Arrays
+let asteroids = [];
+let bullets = [];
+let particles = [];
+let explosionLights = [];
+
+// Player Ship Setup (Metallic + Glowing Blue Accents)
+const playerShip = new THREE.Group();
+const bodyGeo = new THREE.ConeGeometry(0.8, 3, 6);
+bodyGeo.rotateX(Math.PI / 2);
+const bodyMat = new THREE.MeshStandardMaterial({color: 0x3a3a5a, metalness: 0.7, roughness: 0.3, emissive: 0x0a0a1a});
+const shipBody = new THREE.Mesh(bodyGeo, bodyMat);
+
+const wingGeo = new THREE.BoxGeometry(4.5, 0.2, 1.2);
+const wingMat = new THREE.MeshStandardMaterial({color: 0x2a2a4e, metalness: 0.7, roughness: 0.3, emissive: 0x050515});
+const wings = new THREE.Mesh(wingGeo, wingMat);
+wings.position.set(0, -0.2, 0.5);
+
+// Glowing blue edge strips
+const edgeGeo = new THREE.BoxGeometry(4.5, 0.05, 0.05);
+const edgeMat = new THREE.MeshBasicMaterial({color: 0x00ddff});
+const leadingEdge = new THREE.Mesh(edgeGeo, edgeMat);
+leadingEdge.position.set(0, 0.1, -0.6); // Front of the wing
+wings.add(leadingEdge);
+
+// glowing blue engine pods at wing tips
+const podGeo = new THREE.SphereGeometry(0.2);
+const podMat = new THREE.MeshBasicMaterial({color: 0x00ccff});
+const podL = new THREE.Mesh(podGeo, podMat);
+podL.position.set(-2.25, 0, 0);
+wings.add(podL);
+
+const podLightL = new THREE.PointLight(0x00aaff, 0.5, 5);
+podL.add(podLightL);
+
+const podR = new THREE.Mesh(podGeo, podMat);
+podR.position.set(2.25, 0, 0);
+wings.add(podR);
+
+const podLightR = new THREE.PointLight(0x00aaff, 0.5, 5);
+podR.add(podLightR);
+
+const finGeo = new THREE.BoxGeometry(0.2, 1.5, 1);
+const fin = new THREE.Mesh(finGeo, wingMat);
+fin.position.set(0, 0.8, 1);
+
+// Dual layered thruster cones
+const thrusterOuterGeo = new THREE.ConeGeometry(0.45, 2.2, 8);
+thrusterOuterGeo.rotateX(-Math.PI / 2);
+const thrusterOuterMat = new THREE.MeshBasicMaterial({color: 0x2288ff, transparent: true, opacity: 0.7});
+const thrusterOuter = new THREE.Mesh(thrusterOuterGeo, thrusterOuterMat);
+thrusterOuter.position.set(0, 0, 2);
+
+const thrusterInnerGeo = new THREE.ConeGeometry(0.25, 1.5, 8);
+thrusterInnerGeo.rotateX(-Math.PI / 2);
+const thrusterInnerMat = new THREE.MeshBasicMaterial({color: 0xaaddff, transparent: true, opacity: 0.9});
+const thrusterInner = new THREE.Mesh(thrusterInnerGeo, thrusterInnerMat);
+thrusterInner.position.set(0, 0, 1.8);
+
+playerShip.add(shipBody);
+playerShip.add(wings);
+playerShip.add(fin);
+playerShip.add(thrusterOuter);
+playerShip.add(thrusterInner);
+scene.add(playerShip);
+
+/** ----------------------------------------------------
+ *  GAMEPLAY LOGIC
+ * ---------------------------------------------------- */
+function startCalibration() {
+  state = 'SCANNING';
+  loadingText.style.display = 'none';
+  document.getElementById('start-title').style.display = 'block';
+  document.getElementById('start-desc').style.display = 'block';
+  
+  // reset UI styles that are changed on lock
+  scanStatus.innerText = "INITIALIZING BIOMETRICS...";
+  scanStatus.style.color = '#00aaff';
+  scanFeedWrapper.style.borderColor = '#00aaff';
+  scanFeedWrapper.style.boxShadow = '0 0 20px rgba(0,170,255,0.3)';
+  scanLine.style.display = 'block';
+
+  // Make sure start screen is open
+  startScreen.style.display = 'flex';
+  
+  scanUiContainer.style.display = 'flex';
+}
+
+function lockFaceAndStartGame(landmarks, imageCanvas) {
+    if (state !== 'SCANNING') return;
+    
+    // Compute signature
+    lockedSignature = computeFaceSignature(landmarks);
+    
+    const nose = landmarks[1];
+    lastLockedNosePos = { x: nose.x, y: nose.y };
+    lockedFaceIndex = -1;
+    consecutiveMatchFails = 0;
+    
+    // Get bounding box
+    const bbox = getBoundingBox(landmarks, imageCanvas.width, imageCanvas.height, 0.15);
+    
+    // Capture offscreen image
+    lockedFaceImage = captureFace(imageCanvas, bbox);
+    lockedFaceImg.src = lockedFaceImage;
+
+    playLockConfirmed();
+    
+    scanStatus.innerText = "PILOT LOCKED ✓";
+    scanStatus.style.color = '#00ff88';
+    scanFeedWrapper.style.borderColor = '#00ff88';
+    scanFeedWrapper.style.boxShadow = '0 0 20px rgba(0,255,136,0.5)';
+    scanLine.style.display = 'none';
+    
+    state = 'LOCKED';
+    
+    setTimeout(() => {
+        startGame();
+    }, 1000);
+}
+
+function startGame() {
+  initAudio();
+  state = 'PLAYING';
+  startScreen.style.display = 'none';
+  gameOverScreen.style.display = 'none';
+  
+  webcamContainer.style.display = 'block';
+  faceLockPanel.style.display = 'flex';
+  mouthHud.style.display = 'flex';
+  
+  score = 0;
+  wave = 1;
+  health = maxHealth;
+  updateHUD();
+  
+  // Cleanup
+  asteroids.forEach(a => scene.remove(a));
+  bullets.forEach(b => scene.remove(b));
+  particles.forEach(p => scene.remove(p));
+  explosionLights.forEach(l => scene.remove(l));
+  asteroids = [];
+  bullets = [];
+  particles = [];
+  explosionLights = [];
+  
+  playerShip.position.set(0,0,0);
+  targetShipX = 0;
+  targetShipY = 0;
+  
+  thrusterOuter.visible = true;
+  thrusterInner.visible = true;
+
+  spawnWave();
+}
+
+function gameOver() {
+  state = 'GAMEOVER';
+  gameOverScreen.style.display = 'flex';
+  document.getElementById('final-score').innerText = `SCORE: ${score}`;
+  document.getElementById('final-wave').innerText = `SURVIVED TO WAVE: ${wave}`;
+  faceLockPanel.style.display = 'none';
+  mouthHud.style.display = 'none';
+  webcamContainer.style.display = 'none';
+  thrusterOuter.visible = false;
+  thrusterInner.visible = false;
+  playExplosion(true);
+}
+
+function updateHUD() {
+  scoreEl.innerText = `SCORE: ${score}`;
+  healthBar.style.width = Math.max(0, health) + '%';
+  healthContainer.style.boxShadow = `0 0 15px ${health > 50 ? '#00aaff' : (health > 25 ? '#ffaa00' : '#f00')}`;
+  
+  if (health > 50) healthBar.style.background = '#0f0';
+  else if (health > 25) healthBar.style.background = '#ff0';
+  else healthBar.style.background = '#f00';
+}
+
+function showWaveMessage(msg) {
+  waveMsgEl.innerText = msg;
+  waveMsgEl.style.display = 'block';
+  waveMsgTimer = 2.0;
+}
+
+function spawnWave() {
+  waveEl.innerText = `WAVE ${wave}`;
+  if (wave % 5 === 0) {
+    enemiesToSpawn = 1; // Boss wave
+    showWaveMessage(`WARNING! BOSS WAVE ${wave}`);
+  } else {
+    enemiesToSpawn = 5 + wave * 3;
+    showWaveMessage(`WAVE ${wave}`);
+  }
+  spawnTimer = 2.0;
+  playWaveCleared();
+}
+
+function fireBullet() {
+  const now = performance.now();
+  if (now - lastShotTime < 200) return; // Cooldown
+  lastShotTime = now;
+  
+  const geo = new THREE.CylinderGeometry(0.15, 0.15, 4, 6);
+  geo.rotateX(Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({color: 0x00aaff}); // Electric blue
+  const bullet = new THREE.Mesh(geo, mat);
+  bullet.position.copy(playerShip.position);
+  bullet.position.z -= 2;
+  
+  // Bullet Light
+  const bLight = new THREE.PointLight(0x00aaff, 0.5, 10);
+  bullet.add(bLight);
+
+  scene.add(bullet);
+  bullets.push(bullet);
+  playLaser();
+}
+
+function spawnParticles(pos, count, colorHex, spread = 20) {
+  for(let i=0; i<count; i++) {
+    const isBlue = Math.random() > 0.5;
+    const geo = new THREE.SphereGeometry(0.15 + Math.random()*0.2, 4, 4);
+    const mat = new THREE.MeshBasicMaterial({color: isBlue ? 0x0088ff : 0xffffff, transparent: true, opacity: 1});
+    const p = new THREE.Mesh(geo, mat);
+    p.position.copy(pos);
+    p.velocity = new THREE.Vector3((Math.random()-0.5)*spread, (Math.random()-0.5)*spread, (Math.random()-0.5)*spread);
+    scene.add(p);
+    particles.push(p);
+  }
+}
+
+function spawnExplosionLight(pos) {
+  const light = new THREE.PointLight(0x0066ff, 3, 20);
+  light.position.copy(pos);
+  scene.add(light);
+  explosionLights.push({ light, life: 0.3, maxLife: 0.3 });
+}
+
+function spawnAsteroid(sizeGroup, startPos = null) {
+  let radius = 1;
+  let hp = 1;
+  let scoreValue = 10;
+  let color = 0x888888;
+  let emissive = 0x111122;
+
+  if (sizeGroup === 'M') { radius = 2.5; hp = 2; scoreValue = 25; color = 0x777777; }
+  else if (sizeGroup === 'L') { radius = 4; hp = 3; scoreValue = 50; color = 0x666666; }
+  else if (sizeGroup === 'B') { radius = 12; hp = 15 + wave*2; scoreValue = 500; color = 0x555555; emissive = 0x002255; }
+
+  const geo = new THREE.IcosahedronGeometry(radius, 2); // Increased detail
+  const posAttr = geo.attributes.position;
+  // Vertex displacement for rocky look
+  for (let i = 0; i < posAttr.count; i++) {
+    posAttr.setXYZ(i, posAttr.getX(i)*(1+(Math.random()-0.5)*0.4),
+                      posAttr.getY(i)*(1+(Math.random()-0.5)*0.4),
+                      posAttr.getZ(i)*(1+(Math.random()-0.5)*0.4));
+  }
+  geo.computeVertexNormals();
+
+  const mat = new THREE.MeshStandardMaterial({
+    color, 
+    roughness: sizeGroup === 'B' ? 0.85 : 0.75, 
+    metalness: sizeGroup === 'B' ? 0.1 : 0.15, 
+    flatShading: true, 
+    emissive
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+
+  if (startPos) {
+    mesh.position.copy(startPos);
+    mesh.position.x += (Math.random()-0.5)*5;
+    mesh.position.y += (Math.random()-0.5)*5;
+  } else {
+    mesh.position.set((Math.random()-0.5)*50, (Math.random()-0.5)*30, -200 - Math.random()*50);
+  }
+
+  mesh.radius = radius;
+  mesh.hp = Math.floor(hp * (1 + wave * 0.05));
+  mesh.scoreValue = scoreValue;
+  mesh.sizeGroup = sizeGroup;
+
+  const speedBase = Math.min(60, 20 + wave * 2);
+  mesh.speedZ = speedBase + Math.random() * 10;
+  mesh.speedX = (Math.random() - 0.5) * (wave > 3 ? 15 : 5);
+  mesh.speedY = (Math.random() - 0.5) * (wave > 3 ? 15 : 5);
+
+  mesh.rotX = (Math.random() - 0.5) * 3;
+  mesh.rotY = (Math.random() - 0.5) * 3;
+
+  scene.add(mesh);
+  asteroids.push(mesh);
+  return mesh;
+}
+
+function destroyAsteroid(index) {
+  const a = asteroids[index];
+  playExplosion(a.sizeGroup === 'B' || a.sizeGroup === 'L');
+  spawnParticles(a.position, a.radius * 4, a.material.color.getHex(), a.sizeGroup==='B' ? 40 : 25);
+  spawnExplosionLight(a.position);
+
+  if (a.sizeGroup === 'L') {
+    spawnAsteroid('M', a.position.clone());
+    spawnAsteroid('M', a.position.clone());
+    enemiesAlive += 2;
+  } else if (a.sizeGroup === 'B') {
+    const count = 12;
+    for(let k=0; k<count; k++) {
+      const ast = spawnAsteroid('S', a.position.clone());
+      const angle = (k / count) * Math.PI * 2;
+      ast.speedX = Math.cos(angle) * 40;
+      ast.speedY = Math.sin(angle) * 40;
+      ast.speedZ = 20;
+    }
+    enemiesAlive += count;
+  }
+  
+  scene.remove(a);
+  asteroids.splice(index, 1);
+  enemiesAlive--;
+}
+
+function applyDamage(dmg) {
+  health -= dmg;
+  updateHUD();
+  playHit();
+  
+  // Screen shake
+  shakeTimer = 0.15;
+
+  // Flash warning
+  warningEl.innerText = "HULL DAMAGE!";
+  warningEl.style.display = "block";
+  setTimeout(() => { if (state === 'PLAYING') warningEl.style.display = "none"; }, 300);
+
+  if (health <= 0) gameOver();
+}
+
+/** ----------------------------------------------------
+ *  MEDIAPIPE FACE MESH & CONTROLS
+ * ---------------------------------------------------- */
+const videoEl = document.getElementById('webcam-video');
+const wcCanvas = document.getElementById('webcam-canvas');
+const wcCtx = wcCanvas.getContext('2d');
+
+function getMAR(landmarks) {
+  const topLip = landmarks[13], botLip = landmarks[14];
+  const h = Math.hypot(topLip.x - botLip.x, topLip.y - botLip.y);
+  const leftCorner = landmarks[78], rightCorner = landmarks[308];
+  const w = Math.hypot(leftCorner.x - rightCorner.x, leftCorner.y - rightCorner.y);
+  return w === 0 ? 0 : h / w;
+}
+
+const faceMesh = new FaceMesh({locateFile: (file) => {
+  return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`;
+}});
+
+faceMesh.setOptions({
+  maxNumFaces: 4,
+  refineLandmarks: true,
+  minDetectionConfidence: 0.5,
+  minTrackingConfidence: 0.5
+});
+
+faceMesh.onResults((results) => {
+  if (state === 'LOADING') startCalibration();
+
+  wcCanvas.width = videoEl.videoWidth;
+  wcCanvas.height = videoEl.videoHeight;
+  
+  wcCtx.save();
+  wcCtx.clearRect(0, 0, wcCanvas.width, wcCanvas.height);
+  wcCtx.scale(-1, 1);
+  wcCtx.translate(-wcCanvas.width, 0);
+
+  if (state === 'SCANNING') {
+      scanCanvas.width = videoEl.videoWidth;
+      scanCanvas.height = videoEl.videoHeight;
+      scanCanvasCtx.save();
+      scanCanvasCtx.clearRect(0, 0, scanCanvas.width, scanCanvas.height);
+      scanCanvasCtx.scale(-1, 1);
+      scanCanvasCtx.translate(-scanCanvas.width, 0);
+      scanCanvasCtx.drawImage(results.image, 0, 0, scanCanvas.width, scanCanvas.height);
+      
+      if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+          scanStatus.innerText = "Face detected — Press ENTER to lock";
+          
+          let targetIndex = 0;
+          if (results.multiFaceLandmarks.length > 1) {
+              document.getElementById('scan-instructions').innerText = "MULTIPLE FACES DETECTED — Only the closest face will be locked";
+              let maxBoxArea = 0;
+              for(let i=0; i<results.multiFaceLandmarks.length; i++) {
+                  const b = getBoundingBox(results.multiFaceLandmarks[i], scanCanvas.width, scanCanvas.height, 0);
+                  if (b.w * b.h > maxBoxArea) {
+                      maxBoxArea = b.w * b.h;
+                      targetIndex = i;
+                  }
+              }
+          } else {
+              document.getElementById('scan-instructions').innerText = "Position your face in the frame and press ENTER to lock";
+          }
+          
+          const primaryLandmarks = results.multiFaceLandmarks[targetIndex];
+          const bbox = getBoundingBox(primaryLandmarks, scanCanvas.width, scanCanvas.height, 0.15);
+          drawTargetBrackets(scanCanvasCtx, bbox, '#00aaff');
+          
+          if (tryLockFace || keys['Enter']) {
+              tryLockFace = false;
+              const nose = primaryLandmarks[1];
+              calibX = nose.x;
+              calibY = nose.y;
+              lockFaceAndStartGame(primaryLandmarks, scanCanvas);
+          }
+      } else {
+          scanStatus.innerText = "NO FACE DETECTED";
+      }
+      scanCanvasCtx.restore();
+  }
+
+  wcCtx.drawImage(results.image, 0, 0, wcCanvas.width, wcCanvas.height);
+
+  if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+    let activeLandmarks = null;
+    
+    if (state === 'PLAYING' || state === 'PAUSED') {
+      const matchIdx = matchLockedFace(results.multiFaceLandmarks, lockedSignature);
+      if (matchIdx !== -1) {
+          activeLandmarks = results.multiFaceLandmarks[matchIdx];
+          
+          if (state === 'PAUSED') state = 'PLAYING';
+          
+          // Re-lock UI
+          faceLockPanel.style.borderColor = "#00ff88";
+          lockedFaceImg.style.borderColor = "#00ff88";
+          lockStatus.innerText = "🔒 PILOT LOCKED";
+          lockStatus.style.color = "#00ff88";
+          warningEl.style.display = 'none';
+          faceLostTimestamp = 0;
+
+          // Update position tracking for next frame
+          const trackedNose = activeLandmarks[1];
+          lastLockedNosePos.x = trackedNose.x;
+          lastLockedNosePos.y = trackedNose.y;
+          lockedFaceIndex = matchIdx;
+          consecutiveMatchFails = 0;
+
+          // Slowly adapt signature to handle gradual angle/lighting changes
+          const currentSig = computeFaceSignature(activeLandmarks);
+          const adaptRate = 0.05;  // 5% blend per frame
+          lockedSignature.faceHeight += (currentSig.faceHeight - lockedSignature.faceHeight) * adaptRate;
+          lockedSignature.noseTochin += (currentSig.noseTochin - lockedSignature.noseTochin) * adaptRate;
+          lockedSignature.noseToBrow += (currentSig.noseToBrow - lockedSignature.noseToBrow) * adaptRate;
+          lockedSignature.mouthWidth += (currentSig.mouthWidth - lockedSignature.mouthWidth) * adaptRate;
+          lockedSignature.leftEyeHeight += (currentSig.leftEyeHeight - lockedSignature.leftEyeHeight) * adaptRate;
+          lockedSignature.faceWidth += (currentSig.faceWidth - lockedSignature.faceWidth) * adaptRate;
+      } else {
+          consecutiveMatchFails++;
+          // Only trigger face lost after 5+ consecutive frame misses
+          // This prevents flickering when face is briefly occluded
+          if (consecutiveMatchFails > 5) {
+              handleFaceLost();
+          }
+      }
+    } else if (state === 'SCANNING' || state === 'CALIBRATING') {
+        activeLandmarks = results.multiFaceLandmarks[0];
+    }
+    
+    if (activeLandmarks && (state === 'PLAYING' || state === 'PAUSED')) {
+      const nose = activeLandmarks[1];
+      
+      // Draw dot on nose
+      wcCtx.fillStyle = '#0ff';
+      wcCtx.beginPath();
+      wcCtx.arc(nose.x * wcCanvas.width, nose.y * wcCanvas.height, 4, 0, 2*Math.PI);
+      wcCtx.fill();
+
+      // Map Face Position to Ship coordinates
+      let dx = nose.x - calibX;
+      let dy = nose.y - calibY;
+      
+      targetShipX = -dx * 120; // Tune sensitivity
+      targetShipY = -dy * 80;
+
+      targetShipX = Math.max(-20, Math.min(20, targetShipX));
+      targetShipY = Math.max(-12, Math.min(12, targetShipY));
+
+      // Mouth Tracking for Fire
+      const mar = getMAR(activeLandmarks);
+      if (mar > 0.25) {
+        mouthIndEl.style.background = '#00ccff';
+        mouthIndEl.style.boxShadow = '0 0 15px #00ccff';
+        fireBullet();
+      } else {
+        mouthIndEl.style.background = '#002244';
+        mouthIndEl.style.boxShadow = '0 0 5px #000';
+      }
+    } else if ((state === 'PLAYING' || state === 'PAUSED') && !activeLandmarks && consecutiveMatchFails > 5) {
+        handleFaceLost();
+    } else if (activeLandmarks && state === 'CALIBRATING') {
+        const nose = activeLandmarks[1];
+        if (tryLockFace || keys['Enter']) {
+            tryLockFace = false;
+            calibX = nose.x;
+            calibY = nose.y;
+            startGame();
+        }
+    }
+  } else {
+    // Face lost (No faces detected at all)
+    if (state === 'PLAYING' || state === 'PAUSED') {
+      consecutiveMatchFails++;
+      if (consecutiveMatchFails > 5) {
+          handleFaceLost();
+      }
+    }
+  }
+  wcCtx.restore();
+});
+
+function handleFaceLost() {
+    if (!faceLostTimestamp) faceLostTimestamp = performance.now();
+    
+    // UI searching
+    faceLockPanel.style.borderColor = "#ffcc00";
+    lockedFaceImg.style.borderColor = "#ffcc00";
+    lockStatus.innerText = "⚠️ SEARCHING...";
+    lockStatus.style.color = "#ffcc00";
+    
+    if (performance.now() - faceLostTimestamp > 500) {
+      if (state === 'PLAYING') state = 'PAUSED';
+      warningEl.innerText = "⚠️ PILOT LOST — PAUSED...";
+      warningEl.style.display = 'block';
+    }
+    
+    if (performance.now() - faceLostTimestamp > 2000) {
+      lockedFaceImg.style.borderColor = "#ff0000";
+      lockStatus.innerText = "❌ PILOT LOST";
+      lockStatus.style.color = "#ff0000";
+    }
+}
+
+// Init Camera
+const camera = new Camera(videoEl, {
+  onFrame: async () => { await faceMesh.send({image: videoEl}); },
+  width: 320, height: 240
+});
+camera.start();
+
+/** ----------------------------------------------------
+ *  KEYBOARD EVENTS (Fallback / Generic inputs)
+ * ---------------------------------------------------- */
+let tryLockFace = false;
+
+window.addEventListener('keydown', (e) => {
+  keys[e.key] = true;
+  if (e.key === 'Enter') {
+      tryLockFace = true;
+  }
+  if (e.key === 'r' || e.key === 'R') {
+    if (state === 'GAMEOVER') {
+      gameOverScreen.style.display = 'none';
+      startScreen.style.display = 'flex';
+      
+      // We want to force a re-calibration
+      startCalibration();
+    }
+  }
+});
+window.addEventListener('keyup', (e) => { keys[e.key] = false; });
+window.addEventListener('resize', () => {
+  camera3D.aspect = window.innerWidth / window.innerHeight;
+  camera3D.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+/** ----------------------------------------------------
+ *  GAME ENGINE LOOP
+ * ---------------------------------------------------- */
+let lastTime = 0;
+
+function animate(time) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((time - lastTime) / 1000, 0.1); // clamp dt
+  lastTime = time;
+
+  // Starfield and background logic
+  starPoints.position.z += 20 * dt;
+  if (starPoints.position.z > 200) starPoints.position.z -= 400;
+
+  for(let i=0; i<bgAsteroids.length; i++) {
+    const bgA = bgAsteroids[i];
+    bgA.rotation.x += bgA.userData.rotSpeed.x * dt;
+    bgA.rotation.y += bgA.userData.rotSpeed.y * dt;
+    bgA.rotation.z += bgA.userData.rotSpeed.z * dt;
+    bgA.position.x += bgA.userData.driftSpeed * dt;
+  }
+
+  if (state === 'PLAYING') {
+    // Keyboard fallback interpolation for debugging / optional play
+    if(keys['w'] || keys['ArrowUp']) targetShipY += 20 * dt;
+    if(keys['s'] || keys['ArrowDown']) targetShipY -= 20 * dt;
+    if(keys['a'] || keys['ArrowLeft']) targetShipX -= 20 * dt;
+    if(keys['d'] || keys['ArrowRight']) targetShipX += 20 * dt;
+    if(keys[' ']) fireBullet();
+    
+    targetShipX = Math.max(-20, Math.min(20, targetShipX));
+    targetShipY = Math.max(-12, Math.min(12, targetShipY));
+
+    // Smooth player movement
+    playerShip.position.x += (targetShipX - playerShip.position.x) * 10 * dt;
+    playerShip.position.y += (targetShipY - playerShip.position.y) * 10 * dt;
+    playerShip.rotation.z = (playerShip.position.x - targetShipX) * 0.15; // aggressive banking
+    playerShip.rotation.x = (targetShipY - playerShip.position.y) * 0.05;
+    
+    playerLight.position.copy(playerShip.position);
+    
+    // Thruster flicker
+    const fscaleOuter = 1 + Math.random()*0.2;
+    const fscaleInner = 1 + Math.random()*0.4;
+    thrusterOuter.scale.set(fscaleOuter, fscaleOuter*1.2, fscaleOuter);
+    thrusterInner.scale.set(fscaleInner, fscaleInner*1.2, fscaleInner);
+
+    // Wave and Spawning logic
+    if (waveMsgTimer > 0) {
+      waveMsgTimer -= dt;
+      if (waveMsgTimer <= 0) waveMsgEl.style.display = 'none';
+    }
+
+    if (enemiesToSpawn > 0) {
+      spawnTimer -= dt;
+      if (spawnTimer <= 0) {
+        let type = 'S';
+        if (wave % 5 === 0) type = 'B';
+        else {
+          const r = Math.random();
+          if (r < 0.15) type = 'L';
+          else if (r < 0.4) type = 'M';
+        }
+        spawnAsteroid(type);
+        enemiesToSpawn--;
+        enemiesAlive++;
+        
+        if (wave % 5 === 0) spawnTimer = 999; 
+        else spawnTimer = Math.max(0.4, 2.0 - wave * 0.1);
+      }
+    } else if (enemiesAlive <= 0) {
+      wave++;
+      spawnWave();
+    }
+
+    // Bullets update
+    for (let i = bullets.length - 1; i >= 0; i--) {
+      const b = bullets[i];
+      b.position.z -= 150 * dt;
+      if (b.position.z < -300) {
+        scene.remove(b);
+        bullets.splice(i, 1);
+      }
+    }
+
+    // Asteroids update
+    for (let i = asteroids.length - 1; i >= 0; i--) {
+      const a = asteroids[i];
+      a.position.z += a.speedZ * dt;
+      a.position.x += a.speedX * dt;
+      a.position.y += a.speedY * dt;
+      a.rotation.x += a.rotX * dt;
+      a.rotation.y += a.rotY * dt;
+
+      // Player Collision (Sphere intersection)
+      if (a.position.distanceTo(playerShip.position) < (a.radius + 1.2)) {
+        applyDamage(20);
+        destroyAsteroid(i);
+        continue;
+      }
+
+      // Out of bounds
+      if (a.position.z > 20) {
+        scene.remove(a);
+        asteroids.splice(i, 1);
+        enemiesAlive--;
+        continue;
+      }
+
+      // Bullet Collision
+      for (let j = bullets.length - 1; j >= 0; j--) {
+        const b = bullets[j];
+        if (a.position.distanceTo(b.position) < (a.radius + 1.0)) {
+          scene.remove(b);
+          bullets.splice(j, 1);
+          
+          a.hp--;
+          
+          // Flash blue on hit
+          a.material.emissive.setHex(0x003366); 
+          setTimeout(() => { if(a) a.material.emissive.setHex(a.sizeGroup==='B'?0x001133:0x000000); }, 50);
+          
+          playHit();
+          
+          if (a.hp <= 0) {
+            score += a.scoreValue;
+            updateHUD();
+            destroyAsteroid(i);
+            break;
+          }
+        }
+      }
+    }
+    
+    // Chase Camera logic
+    let targetCamX = playerShip.position.x * 0.5;
+    let targetCamY = playerShip.position.y + 5;
+    
+    // Screen shake overlay
+    let shakeOffsetX = 0;
+    let shakeOffsetY = 0;
+    if (shakeTimer > 0) {
+      shakeTimer -= dt;
+      shakeOffsetX = (Math.random() - 0.5) * shakeIntensity * 2;
+      shakeOffsetY = (Math.random() - 0.5) * shakeIntensity * 2;
+    }
+
+    camera3D.position.x += (targetCamX - camera3D.position.x) * 2 * dt;
+    camera3D.position.y += (targetCamY - camera3D.position.y) * 2 * dt;
+    
+    // Apply temporary shake without affecting the main moving baseline
+    camera3D.position.x += shakeOffsetX;
+    camera3D.position.y += shakeOffsetY;
+
+    camera3D.lookAt(playerShip.position.x * 0.3, playerShip.position.y * 0.3, playerShip.position.z - 30);
+  }
+
+  // Particles update
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.position.addScaledVector(p.velocity, dt);
+    p.material.opacity -= 1.5 * dt;
+    if (p.material.opacity <= 0) {
+      scene.remove(p);
+      particles.splice(i, 1);
+    }
+  }
+
+  // Explosion lights update
+  for(let i = explosionLights.length - 1; i >= 0; i--) {
+    const ext = explosionLights[i];
+    ext.life -= dt;
+    ext.light.intensity = (ext.life / ext.maxLife) * 3;
+    if(ext.life <= 0) {
+      scene.remove(ext.light);
+      explosionLights.splice(i, 1);
+    }
+  }
+
+  renderer.render(scene, camera3D);
+}
+
+// Start loop
+requestAnimationFrame(animate);
+
+</script>
+</body>
+</html>
